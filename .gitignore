@@ -1,0 +1,6 @@
+# Dataset
+data/
+
+# Python cache
+__pycache__/
+*.py[cod]
