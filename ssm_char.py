@@ -1,4 +1,7 @@
 # pyright: reportPrivateImportUsage=false
+# Minimal char-level SSM on TinyStories
+# python ssm_char.py                                  # train
+# python ssm_char.py --prompt "Once upon a time"      # run
 
 # libraries
 import argparse
@@ -11,7 +14,7 @@ import torch
 import torch.nn as nn
 import torch.nn.functional as F
 
-CKPT = "ckpt_stage3.pt"
+CKPT = "ckpt.pt"
 D, N, L = 64, 16, 2  # model width, state size, layers
 T, BS, LR = 128, 32, 3e-3  # context, batch, peak lr
 EVAL_EVERY, GEN_TOKENS, TEMP = 100, 3000, 0.8
