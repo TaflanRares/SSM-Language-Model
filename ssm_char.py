@@ -1,5 +1,5 @@
 # pyright: reportPrivateImportUsage=false
-# Minimal char-level SSM on TinyStories
+# Minimal char-level selective SSM on TinyStories.
 # python ssm_char.py                                  # train
 # python ssm_char.py --prompt "Once upon a time"      # run
 
@@ -70,28 +70,32 @@ class Block(nn.Module):
         super().__init__()
         self.norm = nn.LayerNorm(D)
         self.in_proj = nn.Linear(D, 2 * D)  # -> x, gate
-        self.B = nn.Parameter(torch.ones(D, N))
-        self.C = nn.Parameter(torch.randn(D, N) / math.sqrt(N))
+        self.dt_proj = nn.Linear(D, D)  # input-dependent step size
+        self.B_proj = nn.Linear(D, N, bias=False)  # input-dependent B
+        self.C_proj = nn.Linear(D, N, bias=False)  # input-dependent C
         self.A_log = nn.Parameter(
             torch.log(torch.arange(1, N + 1).float()).repeat(D, 1)
         )
         self.skip = nn.Parameter(torch.ones(D))
         self.out_proj = nn.Linear(D, D)
         # dt init in [1e-3, 1e-1]
-        self.dt_log = nn.Parameter(
+        dt = torch.exp(
             torch.rand(D) * (math.log(0.1) - math.log(0.001)) + math.log(0.001)
         )
+        with torch.no_grad():
+            self.dt_proj.bias.copy_(dt + torch.log(-torch.expm1(-dt)))
 
     def forward(self, u, h):
         x, g = self.in_proj(self.norm(u)).chunk(2, -1)
         x = F.silu(x)
-        dt = self.dt_log.exp().unsqueeze(-1)  # (D,1)
-        dA = torch.exp(dt * -torch.exp(self.A_log))  # (D,N)
-        dBx = x.unsqueeze(-1) * (dt * self.B)  # (B,T,D,N)
+        dt = F.softplus(self.dt_proj(x))  # (B,T,D)
+        Bm, Cm = self.B_proj(x), self.C_proj(x)  # (B,T,N)
+        dA = torch.exp(dt.unsqueeze(-1) * -torch.exp(self.A_log))  # (B,T,D,N)
+        dBx = (dt * x).unsqueeze(-1) * Bm.unsqueeze(2)
         ys = []
         for t in range(u.shape[1]):
-            h = dA * h + dBx[:, t]
-            ys.append((h * self.C).sum(-1))
+            h = dA[:, t] * h + dBx[:, t]
+            ys.append((h * Cm[:, t].unsqueeze(1)).sum(-1))
         y = (torch.stack(ys, 1) + self.skip * x) * F.silu(g)
         return u + self.out_proj(y), h
 
